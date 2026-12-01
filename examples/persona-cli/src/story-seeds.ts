@@ -8,7 +8,7 @@
  *         tells the story.
  */
 import type { Graph, GraphEntity } from "./graph-extract.js"
-import { sampleTriples, type Mind, type Triple } from "./triple-sampler.js"
+import { sampleTriples, type Mind, type Triple, shuffle } from "./triple-sampler.js"
 
 export interface SeedNode { key: string; name: string; type: string; quote: string }
 export interface StorySeed { index: number; seed: string; triple: Triple; signal: SeedNode; ground: SeedNode; voice: SeedNode | null }
@@ -35,6 +35,10 @@ export interface SeedOptions {
   directSources?: Set<string>
   /** Places from the character's own world (fixture), always available as ground. */
   homeGrounds?: readonly SeedNode[]
+  /** Nodes born recently (visitors, last night): appear `weight` times in the signal and voice pools so today's stories lean on them. */
+  boost?: { keys: Set<string>; weight: number }
+  /** Nodes born from visitors: they may be signals or voices, never the ground. Kevin does not live where the visitor lives. */
+  visitorKeys?: Set<string>
 }
 
 /** Too coarse to stand a scene on: countries, regions, counties and whole cities. Home grounds carry the street-level places. */
@@ -53,19 +57,38 @@ export function signalsOf(graph: Graph, selection: Set<string>, direct?: Set<str
 export function sampleStorySeeds(graph: Graph, selection: Set<string>, mind: Mind, opts: SeedOptions): StorySeed[] {
   const count = opts.count ?? 5
   const rng = mulberry32(fnv1a(opts.seed))
-  const signals = signalsOf(graph, selection, opts.directSources)
+  const weigh = <T extends { key: string }>(arr: T[]): T[] => (opts.boost ? arr.flatMap((x) => (opts.boost!.keys.has(x.key) ? Array<T>(opts.boost!.weight).fill(x) : [x])) : arr)
+  const rawSignals = signalsOf(graph, selection, opts.directSources)
+  // Ground is a place he could stand in: one of his own, or a graph place the crowd tied to him by an edge to the
+  // archetype itself. A place a source merely mentions (the essayist's New York) is not his, and neither is a place
+  // one of his signals sits in (the starter-pack scooter's Saigon). Events are things that happened in the world he
+  // knows of, not scenes he was at; visitor-born places are the visitor's world.
+  const tied = new Set<string>()
+  for (const r of graph.relations) {
+    if (r.target === ARCHE) tied.add(r.source)
+    if (r.source === ARCHE) tied.add(r.target)
+  }
   const graphGrounds = graph.entities
-    .filter((e) => (e.type === "place" || e.type === "event") && selection.has(e.key) && fromDirect(e, opts.directSources) && !COUNTRY_LEVEL.test(e.key))
+    .filter((e) => e.type === "place" && selection.has(e.key) && tied.has(e.key) && fromDirect(e, opts.directSources) && !COUNTRY_LEVEL.test(e.key) && !opts.visitorKeys?.has(e.key))
     .sort((a, b) => a.key.localeCompare(b.key))
   const grounds: (GraphEntity | SeedNode)[] = [...graphGrounds, ...(opts.homeGrounds ?? [])]
-  const voices = graph.entities.filter((e) => e.roles.includes("counter") && selection.has(e.key)).sort((a, b) => a.key.localeCompare(b.key))
-  if (!signals.length || !grounds.length) throw new Error("story seeds: the graph has no signals or no ground; load the neighbourhood first")
+  const voices = weigh(graph.entities.filter((e) => e.roles.includes("counter") && selection.has(e.key)).sort((a, b) => a.key.localeCompare(b.key)))
+  if (!rawSignals.length || !grounds.length) throw new Error("story seeds: the graph has no signals or no ground; load the neighbourhood first")
   const triples = sampleTriples(mind, { seed: opts.seed, count })
   const pick = <T>(arr: readonly T[]): T => arr[Math.floor(rng() * arr.length)]!
-  // Signals go round-robin from a seeded offset so a batch of five never repeats one.
-  const offset = Math.floor(rng() * signals.length)
+  // The signal pool is weighted (visitor-born keys appear `weight` times) and shuffled by the seed; a batch walks it
+  // skipping keys it already used. A boosted signal is likelier to lead, never to repeat — a round-robin over the
+  // alphabetical list once gave five boba stories in a row.
+  const pool = shuffle(weigh(rawSignals), rng)
+  const used = new Set<string>()
+  const nextSignal = (): GraphEntity => {
+    let s = pool.find((x) => !used.has(x.key))
+    if (!s) { used.clear(); s = pool[0]! }
+    used.add(s.key)
+    return s
+  }
   return triples.map((triple, i) => {
-    const signal = signals[(offset + i) % signals.length]!
+    const signal = nextSignal()
     const linked = graph.relations.filter((r) => (r.source === signal.key || r.target === signal.key)).map((r) => (r.source === signal.key ? r.target : r.source))
     const near = grounds.filter((g) => linked.includes(g.key))
     const ground = near.length ? pick(near) : pick(grounds)

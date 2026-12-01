@@ -28,3 +28,13 @@ describe("persona prompt — the direct path owns the boundary (H2: nothing is i
     expect(p).not.toContain("x".repeat(301))
   })
 })
+
+describe("voice mode — every word is spoken the moment it is written", () => {
+  const voice = buildPersonaSystemPrompt(WESTBUND, "voice")
+  it("keeps the private layer and asks for short spoken English to any language", () => {
+    for (const h of WESTBUND.hidden) expect(voice).toContain(h.body)
+    expect(voice).toMatch(/spoken aloud/)
+    expect(voice).toMatch(/always answer in English/)
+    expect(buildPersonaSystemPrompt(WESTBUND, "chat")).not.toMatch(/spoken aloud/)
+  })
+})

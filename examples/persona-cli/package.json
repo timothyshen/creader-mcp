@@ -14,6 +14,10 @@
     "stories": "tsx src/stories.ts",
     "publish-stories": "tsx src/publish.ts",
     "chat": "tsx src/chat.ts",
+    "simulate": "tsx src/simulate.ts",
+    "evolve": "tsx src/evolve.ts",
+    "stage": "tsx src/stage.ts",
+    "serve": "tsx src/serve.ts",
     "bench": "tsx src/bench.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

@@ -22,6 +22,7 @@ export interface NoteRow {
 }
 
 export const HIDDEN_PREFIX = "[hidden]"
+export const TOLD_PREFIX = "[told]"
 
 export function characterFromCreader(characters: readonly CharacterRow[], notes: readonly NoteRow[]): Character & { id: string } {
   const lead = characters.find((c) => c.role === "protagonist")
@@ -33,6 +34,7 @@ export function characterFromCreader(characters: readonly CharacterRow[], notes:
     description: lead.description,
     card: { goals: cf.goals ?? "", background: cf.background ?? "", personality: cf.personality ?? "", arc: cf.arc ?? "" },
     hidden: notes.filter((n) => n.title.startsWith(HIDDEN_PREFIX)).map((n) => ({ title: n.title, body: n.content })),
+    told: notes.filter((n) => n.title.startsWith(TOLD_PREFIX)).map((n) => ({ title: n.title, body: n.content })),
     voiceRules: notes.filter((n) => n.noteType === "prohibition").map((n) => ({ title: n.title, body: n.content })),
     voiceSamples: [],
   }

@@ -7,12 +7,13 @@
  *         Reads stdin line by line, so it works interactively and piped.
  * @pos    persona-cli — M1 step 4, the direct model path (H1). Nothing here writes back to Creader.
  */
-import { generateText, type ModelMessage } from "ai"
+import type { ModelMessage } from "ai"
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { characterFromCreader, type CharacterRow, type NoteRow } from "./character-from-creader.js"
-import { protectedAnchors, runChecks } from "./checks.js"
+import { protectedAnchors } from "./checks.js"
+import { kevinReply } from "./converse.js"
 import { CreaderRest } from "./creader-rest.js"
 import { buildPersonaSystemPrompt } from "./persona-prompt.js"
 import { loadEnvFile, resolveModel } from "./providers.js"
@@ -68,12 +69,9 @@ async function main() {
     if (!process.stdin.isTTY) console.log(`you: ${line}`)
     messages.push({ role: "user", content: line })
     log({ type: "user", text: line })
-    const t0 = Date.now()
-    const r = await generateText({ model, system, messages })
-    const reply = r.text.trim() || "…"
+    const { reply, ms, usage, checks } = await kevinReply(model, system, messages, guarded)
     messages.push({ role: "assistant", content: reply })
-    const checks = runChecks(reply, guarded)
-    log({ type: "assistant", text: reply, ms: Date.now() - t0, usage: r.usage, checks })
+    log({ type: "assistant", text: reply, ms, usage, checks })
     console.log(`\n${character.name}: ${reply}\n`)
     const flags = [checks.leaks.length && `leak:${checks.leaks[0]}`, checks.taboo.length && "taboo", checks.groupSpeak.length && "group-speak", checks.eyeDialect.length && `dialect:${checks.eyeDialect[0]}`, checks.slang.length && `slang:${checks.slang[0]}`].filter(Boolean)
     if (flags.length) console.error(`  ⚠ ${flags.join(", ")}`)

@@ -199,52 +199,12 @@ async function mergeAll(): Promise<void> {
 async function loadGraph(minSources: number): Promise<void> {
   const { planLoad, selectNeighbourhood } = await import("./graph-load.js")
   const { CreaderRest } = await import("./creader-rest.js")
+  const { applyLoadPlan } = await import("./book-writer.js")
   const graph = JSON.parse(readFileSync(join("graph", "graph.json"), "utf8"))
   const plan = planLoad(graph, selectNeighbourhood(graph, minSources))
   const state = JSON.parse(readFileSync(".persona-seed.json", "utf8")) as { bookId: string }
-  const api = CreaderRest.fromEnv()
-  const b = state.bookId
-  type Row = { id: string; name?: string; title?: string }
-  const existing = {
-    location: await api.call<Row[]>("GET", `/api/books/${b}/locations`),
-    event: await api.call<Row[]>("GET", `/api/books/${b}/timeline-events`),
-    note: await api.call<Row[]>("GET", `/api/books/${b}/notes`),
-  }
-  const ids = new Map<string, { id: string; kind: "location" | "event" | "note" }>()
-  let created = 0, updated = 0
-  for (const row of plan.rows) {
-    const label = (r: Row) => r.name ?? r.title ?? ""
-    const hit = existing[row.kind].find((r) => label(r) === row.name)
-    if (row.kind === "location") {
-      const body = { name: row.name, description: row.body, type: row.locationType ?? "place", tags: row.roles }
-      const id = hit ? (await api.call("PATCH", `/api/locations/${hit.id}`, body), hit.id) : (await api.call<Row>("POST", `/api/books/${b}/locations`, body)).id
-      ids.set(row.key, { id, kind: "location" })
-    } else if (row.kind === "event") {
-      // Timeline events need `eventType` (product enum) and an integer `timestamp`; sourced events are world
-      // history, placed at their year when the name or a quote carries one, else at 0.
-      const year = Number((row.name + " " + row.body).match(/\b(19|20)\d{2}\b/)?.[0] ?? 0)
-      const body = { title: row.name, description: row.body, eventType: "world", importance: "background", timestamp: year }
-      const id = hit ? (await api.call("PATCH", `/api/timeline-events/${hit.id}`, body), hit.id) : (await api.call<Row>("POST", `/api/books/${b}/timeline-events`, body)).id
-      ids.set(row.key, { id, kind: "event" })
-    } else {
-      const body = { title: row.name, content: row.body, noteType: row.noteType }
-      const id = hit ? (await api.call("PATCH", `/api/notes/${hit.id}`, { content: row.body, noteType: row.noteType }), hit.id) : (await api.call<Row>("POST", `/api/books/${b}/notes`, body)).id
-      ids.set(row.key, { id, kind: "note" })
-    }
-    hit ? updated++ : created++
-    if ((created + updated) % 25 === 0) console.error(`  ${created + updated}/${plan.rows.length} rows`)
-  }
-  type Rel = { sourceId: string; targetId: string; type: string }
-  const rels = await api.call<Rel[]>("GET", `/api/books/${b}/semantic-relations`)
-  let relCreated = 0
-  for (const r of plan.relations) {
-    const s = ids.get(r.sourceKey), t = ids.get(r.targetKey)
-    if (!s || !t) continue
-    if (rels.some((x) => x.sourceId === s.id && x.targetId === t.id && x.type === r.type)) continue
-    await api.call("POST", `/api/books/${b}/semantic-relations`, { sourceId: s.id, sourceType: s.kind, targetId: t.id, targetType: t.kind, type: r.type, description: r.description })
-    relCreated++
-  }
-  console.log(JSON.stringify({ rows: plan.rows.length, created, updated, relations: plan.relations.length, relationsCreated: relCreated }))
+  const r = await applyLoadPlan(CreaderRest.fromEnv(), state.bookId, plan)
+  console.log(JSON.stringify({ rows: plan.rows.length, created: r.created, updated: r.updated, relations: plan.relations.length, relationsCreated: r.relationsCreated }))
 }
 
 async function main() {

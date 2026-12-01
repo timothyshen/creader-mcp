@@ -16,6 +16,8 @@ export interface Character {
   readonly card: { readonly goals: string; readonly background: string; readonly personality: string; readonly arc: string }
   /** Second-order layer: who does not know what. Fed to the conversation only. */
   readonly hidden: readonly { readonly title: string; readonly body: string }[]
+  /** Secrets the authored arc has released ([told] notes): he may say these now. */
+  readonly told?: readonly { readonly title: string; readonly body: string }[]
   /** noteType "prohibition" in Creader. Force-injected as NEVER DO. */
   readonly voiceRules: readonly { readonly title: string; readonly body: string }[]
   /** Real-person samples only (consented). Empty today, by design. */

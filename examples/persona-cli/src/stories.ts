@@ -4,13 +4,15 @@
  * @output `pnpm stories --seed <s> [--count N] [--env a,b]`: K told stories under stories/<seed>/,
  *         one JSON per seed (seed + story + verdict + attempts), accepted stories printed in full.
  * @pos    persona-cli — M2 step 2c. Writer = gpt-5.5 on the direct path with the story-mode persona
- *         prompt; verifier = gpt-5.6-luna; decisions in code.
+ *         prompt; verifier = gpt-5.6-luna; decisions in code. `generateStories` is the callable half
+ *         (serve.ts refills its pool with it); `main` is the CLI.
  */
 import { generateObject, generateText } from "ai"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { characterFromCreader, type CharacterRow, type NoteRow } from "./character-from-creader.js"
 import { protectedAnchors } from "./checks.js"
+import { arg, isMain } from "./cli-main.js"
 import { CreaderRest } from "./creader-rest.js"
 import type { Graph } from "./graph-extract.js"
 import { selectNeighbourhood } from "./graph-load.js"
@@ -26,19 +28,16 @@ const WRITER_MODEL = "gpt-5.5"
 const VERIFIER_MODEL = "gpt-5.6-luna"
 const MAX_ATTEMPTS = 2
 
-function arg(name: string): string | undefined {
-  const i = process.argv.indexOf(`--${name}`)
-  return i >= 0 ? process.argv[i + 1] : undefined
-}
+export interface StoriesResult { seed: string; accepted: { seed: StorySeed; story: string }[]; total: number; outDir: string }
 
-async function main() {
-  for (const f of (arg("env") ?? "").split(",").map((x) => x.trim()).filter(Boolean)) console.error(`loaded ${loadEnvFile(f)} env vars from ${f}`)
-  const seed = arg("seed")
-  if (!seed) throw new Error("--seed is required")
-  const count = Number(arg("count") ?? 5)
-
-  const graph = JSON.parse(readFileSync(join("graph", "graph.json"), "utf8")) as Graph
-  const selection = selectNeighbourhood(graph)
+/** K told stories for one seed, written under stories/<seed>/. The server calls this to refill its pool. */
+export async function generateStories({ seed, count }: { seed: string; count: number }): Promise<StoriesResult> {
+  const base = JSON.parse(readFileSync(join("graph", "graph.json"), "utf8")) as Graph
+  const visitorsPath = join("graph", "visitors.json")
+  const visitors: Graph = existsSync(visitorsPath) ? (JSON.parse(readFileSync(visitorsPath, "utf8")) as Graph) : { entities: [], relations: [] }
+  const graph: Graph = { entities: [...base.entities, ...visitors.entities.filter((v) => !base.entities.some((b) => b.key === v.key))], relations: [...base.relations, ...visitors.relations] }
+  const visitorKeys = new Set(visitors.entities.map((e) => e.key))
+  const selection = new Set([...selectNeighbourhood(base), ...visitorKeys])
   const state = JSON.parse(readFileSync(".persona-seed.json", "utf8")) as { bookId: string }
   const api = CreaderRest.fromEnv()
   const characters = await api.call<CharacterRow[]>("GET", `/api/books/${state.bookId}/characters`)
@@ -48,7 +47,7 @@ async function main() {
   const mind = anchorsFromCard(character.card, character.id, characters.map((c) => ({ id: c.id, names: [c.name] })))
   const manifest = JSON.parse(readFileSync(join("corpus", "sources.json"), "utf8")) as { sources: { id: string; relation: string; group: string }[] }
   const directSources = new Set(manifest.sources.filter((x) => x.relation.startsWith("direct") || x.group === "social" || x.group === "reddit").map((x) => x.id))
-  const seeds = sampleStorySeeds(graph, selection, mind, { seed, count, directSources, homeGrounds: HOME_GROUNDS })
+  const seeds = sampleStorySeeds(graph, selection, mind, { seed, count, directSources: new Set([...directSources, ...visitors.entities.flatMap((e) => e.sources)]), homeGrounds: HOME_GROUNDS, boost: { keys: visitorKeys, weight: 3 }, visitorKeys })
   const protectedTexts = protectedAnchors(character.card, character.hidden)
   const system = buildPersonaSystemPrompt(character, "story")
   const writer = resolveModel(WRITER_MODEL)
@@ -79,13 +78,20 @@ async function main() {
     if (kept) accepted.push({ seed: s, story: kept.story })
     else console.error(`  ✗ dropped after ${MAX_ATTEMPTS} attempts`)
   }
-
-  console.log(`\n# stories — seed ${seed} — ${accepted.length}/${seeds.length} accepted\n`)
-  for (const { seed: s, story } of accepted) console.log(`## ${s.index}. ${s.signal.name} @ ${s.ground.name} [breaks ${s.triple.collides}]\n\n${story}\n`)
   console.error(`written to ${outDir}/`)
+  return { seed, accepted, total: seeds.length, outDir }
 }
 
-main().catch((e) => {
+async function main() {
+  for (const f of (arg("env") ?? "").split(",").map((x) => x.trim()).filter(Boolean)) console.error(`loaded ${loadEnvFile(f)} env vars from ${f}`)
+  const seed = arg("seed")
+  if (!seed) throw new Error("--seed is required")
+  const { accepted, total } = await generateStories({ seed, count: Number(arg("count") ?? 5) })
+  console.log(`\n# stories — seed ${seed} — ${accepted.length}/${total} accepted\n`)
+  for (const { seed: s, story } of accepted) console.log(`## ${s.index}. ${s.signal.name} @ ${s.ground.name} [breaks ${s.triple.collides}]\n\n${story}\n`)
+}
+
+if (isMain(import.meta.url)) main().catch((e) => {
   console.error(e.message ?? e)
   process.exit(1)
 })

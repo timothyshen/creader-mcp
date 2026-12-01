@@ -1,0 +1,10 @@
+{
+  "$comment": "Authored arc. `at` = cumulative interactions (conversations). At each stage the listed [hidden] notes become [told]: Kevin may now say them, the canon gate stops guarding them, and every visitor from then on meets the same Kevin. `adds` are new secrets that appear at that stage. Edit freely; the CLI compresses `at` by --scale for simulation.",
+  "stages": [
+    { "at": 0, "name": "the door", "released": [], "adds": [] },
+    { "at": 100, "name": "Tuesdays", "released": ["[hidden] Dad: the drives"], "adds": [] },
+    { "at": 500, "name": "Grandma hears", "released": ["[hidden] Grandma: Vietnamese"], "adds": [] },
+    { "at": 2000, "name": "the group chat", "released": ["[hidden] Dennis: Dad's stroke"], "adds": [] },
+    { "at": 5000, "name": "after Hard Summer", "released": ["[hidden] Dennis: the Uber"], "adds": [{ "title": "[hidden] Tiffany: she knows he saw", "body": "Tiffany knows he saw her leave Hard Summer with someone else, and has been waiting for him to say it first." }] }
+  ]
+}

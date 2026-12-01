@@ -38,7 +38,7 @@ export class CreaderRest {
    * 403 `{"error":{"code":"challenge"}}` or 429. Those are not auth failures: wait and retry
    * (twice, 2 s then 6 s). Nothing here solves a challenge; it only tries again later.
    */
-  async call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<T> {
+  async call<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
     const init: RequestInit = {
       method,
       headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", Accept: "application/json" },
@@ -49,6 +49,7 @@ export class CreaderRest {
       const res = await fetch(`${this.baseUrl}${path}`, init)
       const text = await res.text()
       if (res.ok) {
+        if (!text.trim()) return undefined as T
         // Most routes answer `{ success, data }`; the Guardian run answers its result object bare.
         const json = JSON.parse(text) as Envelope<T> | T
         return typeof json === "object" && json !== null && "data" in json && "success" in json ? (json as Envelope<T>).data : (json as T)

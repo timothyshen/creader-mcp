@@ -12,6 +12,7 @@ const graph: Graph = {
     { key: "2", source: "juul", target: "kevin nguyen archetype", type: "signifier_of", evidence: [], sources: ["s"] },
     { key: "3", source: "boba", target: "kevin nguyen archetype", type: "signifier_of", evidence: [], sources: ["s"] },
     { key: "4", source: "lexus", target: "7 leaves on brookhurst", type: "located_in", evidence: [], sources: ["s"] },
+    { key: "5", source: "kevin nguyen archetype", target: "7 leaves on brookhurst", type: "located_in", evidence: [], sources: ["s"] },
   ],
 }
 const selection = new Set(graph.entities.map((e) => e.key))
@@ -43,6 +44,48 @@ describe("story seeds — code chooses the collision and the ground", () => {
   })
   it("fails loud when the graph has no signals: a story with nothing to stand on is not a story", () => {
     expect(() => sampleStorySeeds({ entities: [E("edc", "event")], relations: [] }, new Set(["edc"]), mind, { seed: "s" })).toThrow(/no signals/)
+  })
+})
+
+describe("ground discipline after the rehearsal", () => {
+  it("never grounds a story on a visitor-born place or on an event: he lives in Orange County, not in the visitor's city or in a news item", () => {
+    const g: Graph = { ...graph, entities: [...graph.entities, E("jing an temple", "place"), E("the brawl", "event")], relations: [...graph.relations, { key: "v", source: "jing an temple", target: "kevin nguyen archetype", type: "signifier_of", evidence: [], sources: ["visitor:x"] }] }
+    const sel = new Set(g.entities.map((e) => e.key))
+    const seeds = sampleStorySeeds(g, sel, mind, { seed: "g", count: 12, visitorKeys: new Set(["jing an temple"]), homeGrounds: [{ key: "home:x", name: "7 Leaves on Brookhurst", type: "place", quote: "" }] })
+    expect(seeds.some((s) => s.ground.key === "jing an temple" || s.ground.key === "the brawl" || s.ground.key === "edc")).toBe(false)
+  })
+})
+
+describe("a place is ground only if the crowd tied it to him", () => {
+  it("drops a place a source merely mentions and keeps one with an edge to the archetype", () => {
+    const g: Graph = { ...graph, entities: [...graph.entities, E("new york city", "place")] }
+    const sel = new Set(g.entities.map((e) => e.key))
+    const seeds = sampleStorySeeds(g, sel, mind, { seed: "p", count: 12, homeGrounds: [{ key: "home:x", name: "7 Leaves on Brookhurst", type: "place", quote: "" }] })
+    expect(seeds.some((s) => s.ground.key === "new york city")).toBe(false)
+    expect(seeds.some((s) => s.ground.key === "7 leaves on brookhurst")).toBe(true)
+  })
+  it("drops a place that only one of his signals sits in: the starter-pack scooter is in Saigon, he is not", () => {
+    const g: Graph = {
+      entities: [...graph.entities, E("honda scooter", "signifier", ["signal"]), E("saigon", "place")],
+      relations: [...graph.relations,
+        { key: "6", source: "honda scooter", target: "kevin nguyen archetype", type: "signifier_of", evidence: [], sources: ["s"] },
+        { key: "7", source: "honda scooter", target: "saigon", type: "located_in", evidence: [], sources: ["s"] }],
+    }
+    const sel = new Set(g.entities.map((e) => e.key))
+    const seeds = sampleStorySeeds(g, sel, mind, { seed: "p", count: 12 })
+    expect(seeds.some((s) => s.ground.key === "saigon")).toBe(false)
+    expect(seeds.filter((s) => s.signal.key === "honda scooter").every((s) => s.ground.key === "7 leaves on brookhurst")).toBe(true)
+  })
+})
+
+describe("a boosted signal leads more often but never repeats inside a batch", () => {
+  it("keeps a batch of three on three different signals even with boba weighted 3", () => {
+    const seeds = sampleStorySeeds(graph, selection, mind, { seed: "b", count: 3, boost: { keys: new Set(["boba"]), weight: 3 } })
+    expect(new Set(seeds.map((s) => s.signal.key)).size).toBe(3)
+  })
+  it("puts the boosted signal first in most batches across seeds", () => {
+    const firsts = Array.from({ length: 40 }, (_, i) => sampleStorySeeds(graph, selection, mind, { seed: `b${i}`, count: 1, boost: { keys: new Set(["boba"]), weight: 3 } })[0]!.signal.key)
+    expect(firsts.filter((k) => k === "boba").length).toBeGreaterThan(14)
   })
 })
 

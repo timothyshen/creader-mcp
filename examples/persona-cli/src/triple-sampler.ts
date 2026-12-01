@@ -263,7 +263,7 @@ function pick<T>(
 }
 
 /** One draw per item, then sort by the draws: a uniform permutation, no index swapping. */
-function shuffle<T>(items: readonly T[], random: () => number): T[] {
+export function shuffle<T>(items: readonly T[], random: () => number): T[] {
   return items
     .map((item) => ({ item, draw: random() }))
     .sort((a, b) => a.draw - b.draw)

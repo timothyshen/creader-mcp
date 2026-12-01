@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kevin</title>
+<style>
+  :root { --paper: #F5F0E8; --ink: #3C3A36; --terra: #C47F5E; --mute: #8A8578; --card: #FBF8F2; --line: #E3DCCD; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font-family: Literata, Georgia, "Noto Serif SC", serif; }
+  main { display: grid; grid-template-rows: auto 1fr auto auto; height: 100%; padding: 24px; gap: 16px; max-width: 1100px; margin: 0 auto; }
+  #hail { font-size: clamp(28px, 4.2vw, 52px); line-height: 1.18; font-weight: 500; }
+  #hail-zh { font-size: clamp(18px, 2.4vw, 28px); color: var(--mute); margin-top: 8px; }
+  #log { overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 8px; }
+  .row { max-width: 78%; }
+  .row.him { align-self: flex-start; }
+  .row.you { align-self: flex-end; text-align: right; color: var(--terra); }
+  .en { font-size: clamp(18px, 2.2vw, 26px); line-height: 1.35; }
+  .zh { font-size: clamp(14px, 1.6vw, 19px); color: var(--mute); margin-top: 4px; }
+  .flag { font-size: 12px; color: var(--mute); letter-spacing: .04em; text-transform: uppercase; }
+  form { display: flex; gap: 10px; }
+  input { flex: 1; font: inherit; font-size: 20px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
+  button { font: inherit; font-size: 18px; padding: 12px 18px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--terra); border-color: var(--terra); color: var(--paper); }
+  button.live { outline: 3px solid var(--terra); }
+  footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 14px; color: var(--mute); }
+  #why { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; font-size: 15px; line-height: 1.5; display: none; }
+  #why.on { display: block; }
+  #why b { color: var(--terra); font-weight: 500; }
+  #story { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 22px; display: none; }
+  #story.on { display: block; }
+  #story .en { white-space: pre-wrap; }
+  #story .zh { white-space: pre-wrap; margin-top: 12px; }
+  #story .meta { font-size: 13px; color: var(--mute); margin-bottom: 10px; }
+  @media (prefers-reduced-motion: no-preference) { .row { animation: in 220ms ease-out; } @keyframes in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div id="hail">…</div>
+    <div id="hail-zh"></div>
+    <div id="why"></div>
+  </header>
+  <section id="log"><div id="story"></div></section>
+  <form id="f">
+    <input id="in" autocomplete="off" placeholder="Say something to him / 对他说点什么">
+    <button type="button" id="mic" title="hold to talk">🎙 en</button>
+    <button type="submit" class="primary">Send</button>
+  </form>
+  <footer>
+    <span id="state">connecting…</span>
+    <span>
+      <button type="button" id="storyBtn">Tell me a story</button>
+      <button type="button" id="whyBtn">Why he said that</button>
+      <button type="button" id="endBtn">End</button>
+    </span>
+  </footer>
+</main>
+<script>
+(() => {
+  const q = new URLSearchParams(location.search)
+  const token = q.get("token") || ""
+  const api = async (method, path, body) => {
+    const r = await fetch(path, { method, headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: body ? JSON.stringify(body) : undefined })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { status: r.status, code: j.code })
+    return j
+  }
+  const $ = (id) => document.getElementById(id)
+  const log = $("log"), hail = $("hail"), hailZh = $("hail-zh"), why = $("why"), story = $("story"), input = $("in"), mic = $("mic")
+  let session = null, lastActivity = Date.now(), busy = false
+
+  const row = (who, en, zh, flags) => {
+    const d = document.createElement("div"); d.className = "row " + who
+    d.innerHTML = `<div class="en"></div>${zh ? '<div class="zh"></div>' : ""}${flags && flags.length ? '<div class="flag"></div>' : ""}`
+    d.querySelector(".en").textContent = en
+    if (zh) d.querySelector(".zh").textContent = zh
+    if (flags && flags.length) d.querySelector(".flag").textContent = flags.join(" · ")
+    log.appendChild(d); log.scrollTop = log.scrollHeight
+  }
+  const showWhy = (w) => { why.innerHTML = w ? `<b>wants</b> ${w.want}<br><b>believes</b> ${w.belief}<br><b>sees himself as</b> ${w.self}<br><b>this line works against</b> ${w.breaks}` : "" }
+
+  async function start() {
+    if (session || busy) return
+    busy = true
+    try {
+      const s = await api("POST", "/api/sessions")
+      session = s.id; lastActivity = Date.now()
+      for (const r of log.querySelectorAll(".row")) r.remove()
+      story.classList.remove("on")
+      hail.textContent = s.hail.en; hailZh.textContent = s.hail.zh || ""; showWhy(s.hail.why)
+    } finally { busy = false }
+  }
+  async function say(text) {
+    if (!text.trim()) return
+    if (!session) await start()
+    lastActivity = Date.now()
+    row("you", text)
+    input.value = ""
+    try {
+      const t = await api("POST", `/api/sessions/${session}/turns`, { text })
+      row("him", t.reply.en, t.reply.zh, t.flagged)
+    } catch (e) {
+      if (e.status === 404 || e.status === 409) { session = null; await start(); return say(text) }
+      row("him", "…", null, ["offline: " + e.message])
+    }
+  }
+  async function end() {
+    if (!session) return
+    const id = session; session = null
+    try { await api("POST", `/api/sessions/${id}/end`) } catch {}
+    hail.textContent = "…"; hailZh.textContent = ""; why.classList.remove("on")
+  }
+  async function tellStory() {
+    try {
+      const s = await api("GET", "/api/stories/next")
+      story.innerHTML = `<div class="meta"></div><div class="en"></div><div class="zh"></div>`
+      story.querySelector(".meta").textContent = `${s.signal} · ${s.ground} · breaks ${s.breaks}`
+      story.querySelector(".en").textContent = s.en
+      story.querySelector(".zh").textContent = s.zh || ""
+      story.classList.add("on"); log.scrollTop = 0
+    } catch (e) { row("him", "Give me a minute, I'm thinking of one.", "等我一下，我想一个。", ["no story ready"]) }
+  }
+  async function refreshState() {
+    try {
+      const s = await api("GET", "/api/state")
+      $("state").textContent = `${s.stage.interactions} conversations · stage ${s.stage.index} "${s.stage.name}" · ${s.graph.nodes} things people told him · ${s.graph.signals.length} became his · ${s.stories.ready} stories ready${s.busy ? " · " + s.busy + "…" : ""}`
+    } catch (e) { $("state").textContent = "state unavailable: " + e.message }
+  }
+
+  $("f").addEventListener("submit", (e) => { e.preventDefault(); say(input.value) })
+  $("storyBtn").addEventListener("click", tellStory)
+  $("whyBtn").addEventListener("click", () => why.classList.toggle("on"))
+  $("endBtn").addEventListener("click", end)
+  input.addEventListener("input", () => { lastActivity = Date.now() })
+
+  // Voice in: the browser's own recognizer; the server only ever sees text. Click toggles en/zh, hold-to-talk.
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition
+  let lang = "en-US"
+  if (SR) {
+    const rec = new SR(); rec.interimResults = false; rec.maxAlternatives = 1
+    rec.onresult = (e) => { const t = e.results[0][0].transcript; say(t) }
+    rec.onend = () => mic.classList.remove("live")
+    let holding = false
+    mic.addEventListener("pointerdown", () => { holding = true; rec.lang = lang; try { rec.start(); mic.classList.add("live") } catch {} })
+    mic.addEventListener("pointerup", () => { if (holding) { holding = false; try { rec.stop() } catch {} } })
+    mic.addEventListener("dblclick", () => { lang = lang === "en-US" ? "zh-CN" : "en-US"; mic.textContent = "🎙 " + (lang === "en-US" ? "en" : "中") })
+  } else mic.style.display = "none"
+
+  // Presence (?presence=1): a 40×30 luminance diff between frames. Nothing is stored, nothing leaves the page.
+  async function presence() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 160, height: 120 }, audio: false })
+      const v = document.createElement("video"); v.srcObject = stream; v.muted = true; v.playsInline = true; await v.play()
+      const c = document.createElement("canvas"); c.width = 40; c.height = 30
+      const g = c.getContext("2d", { willReadFrequently: true })
+      let prev = null
+      setInterval(() => {
+        g.drawImage(v, 0, 0, 40, 30)
+        const d = g.getImageData(0, 0, 40, 30).data
+        if (prev) {
+          let diff = 0
+          for (let i = 0; i < d.length; i += 4) diff += Math.abs(d[i] - prev[i]) + Math.abs(d[i + 1] - prev[i + 1])
+          if (diff / (d.length / 4) > 14) { lastActivity = Date.now(); if (!session) start() }
+        }
+        prev = d
+      }, 500)
+    } catch (e) { $("state").textContent = "camera unavailable: " + e.message }
+  }
+  if (q.get("presence") === "1") presence()
+
+  // A visitor who walked away: close after 90 s of silence so the conversation folds into the world.
+  setInterval(() => { if (session && Date.now() - lastActivity > 90000) end() }, 5000)
+  setInterval(refreshState, 4000)
+  refreshState()
+  if (q.get("presence") !== "1") start()
+})()
+</script>
+</body>
+</html>

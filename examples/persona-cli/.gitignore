@@ -11,3 +11,6 @@ graph/extract/
 stories/
 graph/graph.json
 graph/REVIEW.md
+graph/visitors/
+graph/visitors.json
+graph/evolved.json
