@@ -20,9 +20,11 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { z } from "zod"
 import { getClient } from "../lib/api-client.js"
 import { toolError } from "../lib/errors.js"
+import { formatRunPlan } from "../lib/run-plan.js"
 import { stripHtmlForPositions } from "../lib/html-text.js"
 import type {
   Chapter,
+  RunPlanPreview,
   Character,
   GuardianRunResponse,
   Location,
@@ -65,6 +67,63 @@ export function registerAITools(server: McpServer) {
         )
         return {
           content: [{ type: "text" as const, text: JSON.stringify(outline, null, 2) }],
+        }
+      } catch (error) {
+        return toolError(error)
+      }
+    }
+  )
+
+  server.tool(
+    "guardian_run_plan",
+    [
+      "Ask what a guardian_check WOULD cost before making it: how many model calls, and how",
+      "many tokens it reserves. Asking is free — the server reads the chapter, prices the run",
+      "and calls no model.",
+      "Pass the same `layers` you would pass to guardian_check (omit for all five) and the",
+      "`costBudget` you are considering. The budget is required here on purpose: a price for",
+      "a run nobody intended to make is worse than no price, and guardian_check's own default",
+      "('local') is the one run that costs nothing to begin with.",
+      "Reach for this before an 'api-heavy' pass on a long chapter, or whenever the owner's",
+      "remaining quota (get_quota) is close to what a run might take.",
+    ].join(" "),
+    {
+      bookId: z.string().describe("Book ID"),
+      chapterId: z.string().describe("Chapter the run would read"),
+      // Deliberately 1–5, not the 1,2,3,4,5,7 the route accepts: layer 7 cannot be
+      // reached through guardian_check, and the route's own rule is that a preview
+      // never prices a run its caller could not start.
+      layers: z
+        .array(z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]))
+        .optional()
+        .describe("Which layers the run would use. Omit for all five, as guardian_check does."),
+      costBudget: z
+        .enum(["local", "api-light", "vector", "api-heavy"])
+        .describe("The budget you are pricing. Required — no default, see the description."),
+      secondOpinion: z
+        .boolean()
+        .optional()
+        .describe("Price a run with the second reader on. Needs Pro; the server decides and the reply says."),
+    },
+    { readOnlyHint: true, openWorldHint: true },
+    async ({ bookId, chapterId, layers, costBudget, secondOpinion }) => {
+      try {
+        const client = getClient()
+        const params = new URLSearchParams({
+          chapterId,
+          // The route 400s on an empty `layers`, where the run route reads it as
+          // "all five". Spelling the default out here keeps the price attached to
+          // the run guardian_check would actually make.
+          layers: (layers?.length ? layers : [1, 2, 3, 4, 5]).join(","),
+          costBudget,
+        })
+        if (secondOpinion) params.set("secondOpinion", "1")
+        // Bare JSON, no { success, data } envelope.
+        const plan = await client.getRaw<RunPlanPreview>(
+          `/api/books/${bookId}/guardian/run-plan?${params.toString()}`
+        )
+        return {
+          content: [{ type: "text" as const, text: formatRunPlan(plan, `Chapter ${chapterId}`) }],
         }
       } catch (error) {
         return toolError(error)

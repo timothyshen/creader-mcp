@@ -178,6 +178,21 @@ export interface PersistedGuardianIssue {
     createdAt: string;
     updatedAt: string;
 }
+export interface RunPlanPreview {
+    costBudget: "local" | "api-light" | "vector" | "api-heavy";
+    /** Model calls the run would make, the second reader's re-reads included. */
+    llmCalls: number;
+    /** What the run would reserve — in `tokenUnit`, which is not always the allowance. */
+    estimatedTokens: number;
+    /** Of estimatedTokens, the web searches' ceiling. 0 when none, and always 0 in the raw unit. */
+    webSearchTokens: number;
+    secondOpinion: boolean;
+    /**
+     * `weighted` — tokens off the owner's Creader allowance, each call at its model's weight.
+     * `raw` — provider tokens on the owner's own API key (desktop channel), searches excluded.
+     */
+    tokenUnit: "weighted" | "raw";
+}
 export interface GuardianRunResponse {
     reports: GuardianLayerReport[];
     /** Flattened, deduplicated issues across every layer that ran. */

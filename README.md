@@ -76,7 +76,7 @@ claude mcp add creader --env CREADER_API_KEY=cr_live_your_key_here -- npx -y @cr
 | `CREADER_API_KEY` | Yes | — | Your Creader API key (`cr_live_...`) |
 | `CREADER_API_URL` | No | `https://creader.io` | Creader API base URL |
 
-## Tools (79)
+## Tools (81)
 
 ### Books (4)
 
@@ -224,11 +224,12 @@ invent beats, and the MCP client is already a model. Write the beats, then call
 | `update_relation` | Update a relation's type, description, or strength |
 | `delete_relation` | Delete a relation |
 
-### AI (6)
+### AI (7)
 
 | Tool | Description |
 |------|-------------|
 | `generate_outline` | Generate a story outline with structured chapter suggestions from a premise |
+| `guardian_run_plan` | What a `guardian_check` **would** cost before you make it: model calls and the tokens it reserves, in the unit the server answers in (`weighted` = the owner's Creader allowance, `raw` = their own API key). Asking spends nothing. `costBudget` is required — no default, so the price always belongs to a run somebody meant to make |
 | `guardian_check` | Run the 5-layer narrative Guardian on one chapter. Choose `layers` and a `costBudget`; returns `GuardianIssue`s with char-offset `textPosition` (and `suggestedFix` on layer-2 proofreading), plus a per-layer roll-up of detector errors and truncation. **Every run is saved to the book by the server** — there is no run that leaves no trace. Needs the `ai` and `write` scopes on every budget |
 | `vector_check` | Book-wide semantic conflict detection via embeddings. Detects near-duplicate content and timeline inconsistencies between events. Operates on already-indexed content |
 | `list_guardian_issues` | List the issues currently OPEN on a book — the same notes the author sees in the Guardian panel, whoever created them. Optionally narrowed to one chapter |
@@ -303,7 +304,7 @@ their panel.
 | `get_quota` | Check remaining AI token quota |
 | `set_visibility` | Publish or unpublish a book (PRIVATE, LINK_ONLY, PUBLIC). Every chapter — drafts included — is set to match, overwriting per-chapter visibility; volumes are clamped down on a downgrade. Needs an API key with the `publish` scope, which keys don't get by default |
 
-### Articles (11)
+### Articles (12)
 
 An article is a standalone piece — an essay, a blog post, a student draft —
 owned by the writer rather than by a book. No chapters, characters or
@@ -317,6 +318,7 @@ structure around it, so none of the book tools apply.
 | `update_article` | Change the title, content or status (`archived` puts it away without deleting it). Content writes need a `baseContentHash` and are refused if the prose changed since that read; see below |
 | `delete_article` | Permanently delete an article, with its notes, Guardian issues, comments and comment invitations. Needs the `delete` scope; owner only |
 | `set_article_visibility` | Publish (`PUBLIC` / `LINK_ONLY`) or unpublish (`PRIVATE`), optionally choosing the slug and search-engine consent. Also switches on the writer's public profile page. Needs the `publish` scope |
+| `guardian_run_plan_article` | The same price check for an article. Prices lower than a chapter at the same budget: Guardian skips what an essay has no use for, and the technique pass does not run |
 | `guardian_check_article` | Run Guardian on an article. It reads the piece as an essay rather than fiction, so a requested layer with nothing to run is named in `deferredLayers`. **Every run is saved to the article by the server.** Needs the `ai` and `write` scopes on every budget |
 | `list_article_guardian_issues` | List the issues open on an article; `includeAccepted` adds the ones the writer has accepted but not fixed yet |
 | `resolve_article_guardian_issue` | Close (`RESOLVED` / `DISMISSED`) or reopen an issue, addressed by its `id` |

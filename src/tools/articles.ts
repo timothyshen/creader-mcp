@@ -1,8 +1,9 @@
 /**
  * Article MCP tools: list_articles, get_article, create_article,
  * update_article, delete_article, set_article_visibility,
- * guardian_check_article, list_article_guardian_issues,
- * resolve_article_guardian_issue, list_article_notes, create_article_note
+ * guardian_check_article, guardian_run_plan_article,
+ * list_article_guardian_issues, resolve_article_guardian_issue,
+ * list_article_notes, create_article_note
  *
  * An article is Creader's other kind of writing: one standalone piece — an
  * essay, a blog post, a student draft — that belongs to its writer rather than
@@ -38,6 +39,7 @@ import { z } from "zod"
 import { getClient } from "../lib/api-client.js"
 import { contentHash } from "../lib/content-hash.js"
 import { ApiRequestError, UNAUTHORIZED_HINT, toolError } from "../lib/errors.js"
+import { formatRunPlan } from "../lib/run-plan.js"
 import { stripHtmlForPositions } from "../lib/html-text.js"
 import { summarizeGuardianRun } from "./ai.js"
 import type {
@@ -46,6 +48,7 @@ import type {
   ArticleNote,
   ArticlePublishResult,
   GuardianRunResponse,
+  RunPlanPreview,
 } from "../lib/types.js"
 
 /** Server-side zod cap on both plainContent and htmlContent of a Guardian run. */
@@ -326,6 +329,53 @@ export function registerArticleTools(server: McpServer) {
             ? `${a.title || "(untitled)"} is now PRIVATE.`
             : `${a.title || "(untitled)"} is now ${a.visibility} — slug: ${a.slug ?? "none (reachable by id)"}${a.publishedAt ? `, first published ${a.publishedAt.slice(0, 10)}` : ""}.`
         return { content: [{ type: "text" as const, text }] }
+      } catch (error) {
+        return toolError(error)
+      }
+    }
+  )
+
+  server.tool(
+    "guardian_run_plan_article",
+    [
+      "Ask what a guardian_check_article WOULD cost before making it: model calls and the",
+      "tokens it reserves. Asking is free — the server prices the run and calls no model.",
+      "Pass the same `layers` (omit for all five) and the `costBudget` you are considering;",
+      "the budget is required, because a price for a run nobody meant to make is worse than",
+      "no price.",
+      "An article run prices lower than a chapter's at the same budget: Guardian skips the",
+      "detectors an essay has no use for, and the technique pass does not run on an article.",
+    ].join(" "),
+    {
+      articleId: z.string().describe("Article ID"),
+      layers: z
+        .array(z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]))
+        .optional()
+        .describe("Which layers the run would use. Omit for all five."),
+      costBudget: z
+        .enum(["local", "api-light", "vector", "api-heavy"])
+        .describe("The budget you are pricing. Required — no default."),
+      secondOpinion: z
+        .boolean()
+        .optional()
+        .describe("Price a run with the second reader on. Needs Pro; the server decides."),
+    },
+    { readOnlyHint: true, openWorldHint: true },
+    async ({ articleId, layers, costBudget, secondOpinion }) => {
+      try {
+        const client = getClient()
+        const params = new URLSearchParams({
+          layers: (layers?.length ? layers : [1, 2, 3, 4, 5]).join(","),
+          costBudget,
+        })
+        if (secondOpinion) params.set("secondOpinion", "1")
+        // Bare JSON, like the book route. No chapterId: an article has no chapters.
+        const plan = await client.getRaw<RunPlanPreview>(
+          `/api/articles/${articleId}/guardian/run-plan?${params.toString()}`
+        )
+        return {
+          content: [{ type: "text" as const, text: formatRunPlan(plan, `Article ${articleId}`) }],
+        }
       } catch (error) {
         return toolError(error)
       }

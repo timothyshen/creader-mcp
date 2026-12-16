@@ -1,8 +1,9 @@
 /**
  * Article MCP tools: list_articles, get_article, create_article,
  * update_article, delete_article, set_article_visibility,
- * guardian_check_article, list_article_guardian_issues,
- * resolve_article_guardian_issue, list_article_notes, create_article_note
+ * guardian_check_article, guardian_run_plan_article,
+ * list_article_guardian_issues, resolve_article_guardian_issue,
+ * list_article_notes, create_article_note
  *
  * An article is Creader's other kind of writing: one standalone piece — an
  * essay, a blog post, a student draft — that belongs to its writer rather than

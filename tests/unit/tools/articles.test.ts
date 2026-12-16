@@ -6,6 +6,7 @@ import {
   fxArticleIssue,
   fxArticleNote,
   fxGuardianRun,
+  fxRunPlan,
 } from "../../helpers/fixtures.js"
 import { contentHash } from "../../../src/lib/content-hash.js"
 
@@ -26,7 +27,7 @@ describe("article tools", () => {
     fetchMock = installFetchMock()
   })
 
-  it("registers all eleven article tools", async () => {
+  it("registers all twelve article tools", async () => {
     const server = await setup()
     expect(server.names().sort()).toEqual([
       "create_article",
@@ -34,6 +35,7 @@ describe("article tools", () => {
       "delete_article",
       "get_article",
       "guardian_check_article",
+      "guardian_run_plan_article",
       "list_article_guardian_issues",
       "list_article_notes",
       "list_articles",
@@ -451,6 +453,44 @@ describe("article tools", () => {
       )
       expect(result.isError).toBe(true)
       expect(result.content[0].text).toContain("lacks the 'publish' scope")
+    })
+  })
+
+  describe("guardian_run_plan_article", () => {
+    it("prices the run without a chapterId, which an article has none of", async () => {
+      const server = await setup()
+      fetchMock.mockRaw(fxRunPlan)
+      const result = asToolResult(
+        await server.call("guardian_run_plan_article", {
+          articleId: "art_1",
+          costBudget: "api-heavy",
+        })
+      )
+      expect(result.isError).toBeUndefined()
+      expect(fetchMock.lastCall()!.url).toBe(
+        "https://test.creader.local/api/articles/art_1/guardian/run-plan" +
+          "?layers=1%2C2%2C3%2C4%2C5&costBudget=api-heavy"
+      )
+      expect(result.content[0].text).toContain("Article art_1")
+      expect(result.content[0].text).toContain("48,320 tokens reserved against the owner's monthly allowance")
+    })
+
+    it("requires the budget, like the book tool", async () => {
+      const server = await setup()
+      expect(server.validate("guardian_run_plan_article", { articleId: "art_1" }).success).toBe(false)
+    })
+
+    it("surfaces the route's own refusal", async () => {
+      const server = await setup()
+      fetchMock.mockHttpError(404, { error: "Article not found" })
+      const result = asToolResult(
+        await server.call("guardian_run_plan_article", {
+          articleId: "art_1",
+          costBudget: "api-light",
+        })
+      )
+      expect(result.isError).toBe(true)
+      expect(result.content[0].text).toContain("Article not found")
     })
   })
 
