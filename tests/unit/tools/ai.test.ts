@@ -5,6 +5,7 @@ import {
   fxChapter,
   fxCharacter,
   fxGuardianRun,
+  fxRunPlan,
   fxPersistedIssue,
   fxLocation,
   fxPlan,
@@ -26,11 +27,12 @@ describe("AI tools", () => {
     fetchMock = installFetchMock()
   })
 
-  it("registers the six live AI tools", async () => {
+  it("registers the seven live AI tools", async () => {
     const server = await setup()
     expect(server.names().sort()).toEqual([
       "generate_outline",
       "guardian_check",
+      "guardian_run_plan",
       "list_guardian_issues",
       "orchestrate",
       "resolve_guardian_issue",
@@ -77,6 +79,162 @@ describe("AI tools", () => {
       fetchMock.mockSuccess({})
       await server.call("generate_outline", { title: "X", premise: "y", chapterCount: 3 })
       expect(fetchMock.lastCall()!.body).toMatchObject({ chapterCount: 3 })
+    })
+  })
+
+  describe("guardian_run_plan", () => {
+    it("prices the run guardian_check would make, and says in which unit", async () => {
+      const server = await setup()
+      // Bare JSON: mockRaw, not mockSuccess. Through the enveloped transport this
+      // body throws "API error: 200" — the same trap the search routes carry.
+      fetchMock.mockRaw(fxRunPlan)
+
+      const result = asToolResult(
+        await server.call("guardian_run_plan", {
+          bookId: "book_1",
+          chapterId: "chap_1",
+          costBudget: "api-heavy",
+        })
+      )
+
+      expect(result.isError).toBeUndefined()
+      // Omitted layers are spelled out: the route 400s on an empty `layers` where
+      // the RUN route reads it as all five, so the default must be written here or
+      // the price would not belong to the run guardian_check actually makes.
+      expect(fetchMock.lastCall()!.url).toBe(
+        "https://test.creader.local/api/books/book_1/guardian/run-plan" +
+          "?chapterId=chap_1&layers=1%2C2%2C3%2C4%2C5&costBudget=api-heavy"
+      )
+      const text = result.content[0].text
+      expect(text).toContain("7 model calls")
+      // The number is meaningless without the unit it is in.
+      expect(text).toContain("48,320 tokens reserved against the owner's monthly allowance")
+      expect(text).toContain("Chapter chap_1")
+    })
+
+    it("passes an explicit layer selection and the second reader through", async () => {
+      const server = await setup()
+      fetchMock.mockRaw(fxRunPlan)
+      await server.call("guardian_run_plan", {
+        bookId: "book_1",
+        chapterId: "chap_1",
+        layers: [2, 5],
+        costBudget: "api-light",
+        secondOpinion: true,
+      })
+      expect(fetchMock.lastCall()!.url).toBe(
+        "https://test.creader.local/api/books/book_1/guardian/run-plan" +
+          "?chapterId=chap_1&layers=2%2C5&costBudget=api-light&secondOpinion=1"
+      )
+    })
+
+    it("omits secondOpinion rather than sending a falsy one", async () => {
+      const server = await setup()
+      fetchMock.mockRaw(fxRunPlan)
+      await server.call("guardian_run_plan", {
+        bookId: "book_1",
+        chapterId: "chap_1",
+        costBudget: "api-heavy",
+        secondOpinion: false,
+      })
+      // The route reads "1"/"true" only, but an explicit secondOpinion=false in the
+      // query would read to anyone debugging as a choice the server honoured.
+      expect(fetchMock.lastCall()!.url).not.toContain("secondOpinion")
+    })
+
+    it("states a raw-unit price as the owner's own provider bill", async () => {
+      const server = await setup()
+      // Desktop channel: the writer's own API key pays the provider, so the figure
+      // is NOT allowance tokens, and searches are billed outside it.
+      fetchMock.mockRaw({ ...fxRunPlan, tokenUnit: "raw", webSearchTokens: 0 })
+      const result = asToolResult(
+        await server.call("guardian_run_plan", {
+          bookId: "book_1",
+          chapterId: "chap_1",
+          costBudget: "api-heavy",
+        })
+      )
+      const text = result.content[0].text
+      expect(text).toContain("own API key")
+      expect(text).not.toContain("monthly allowance")
+      expect(text).toContain("not in that figure")
+    })
+
+    it("calls a local pass free instead of pricing it at zero tokens", async () => {
+      const server = await setup()
+      fetchMock.mockRaw({
+        costBudget: "local",
+        llmCalls: 0,
+        estimatedTokens: 0,
+        webSearchTokens: 0,
+        secondOpinion: false,
+        tokenUnit: "weighted",
+      })
+      const result = asToolResult(
+        await server.call("guardian_run_plan", {
+          bookId: "book_1",
+          chapterId: "chap_1",
+          costBudget: "local",
+        })
+      )
+      // "0 model calls, ~0 tokens" reads as a broken estimate. A local pass is a
+      // different run, not a cheap one — so it is named, never priced.
+      expect(result.content[0].text).toContain("costs nothing")
+      expect(result.content[0].text).not.toMatch(/\d+ model call/)
+      expect(result.content[0].text).not.toContain("tokens")
+    })
+
+    it("says so when a deep run has nothing to call on this channel", async () => {
+      const server = await setup()
+      // A desktop article, or a desktop with no key: the budget asked is deep, and
+      // the server reports zero calls. Reporting the asked-for budget alone would
+      // promise a pass that will come back as the local one.
+      fetchMock.mockRaw({ ...fxRunPlan, llmCalls: 0, estimatedTokens: 0, webSearchTokens: 0 })
+      const result = asToolResult(
+        await server.call("guardian_run_plan", {
+          bookId: "book_1",
+          chapterId: "chap_1",
+          costBudget: "api-heavy",
+        })
+      )
+      expect(result.content[0].text).toContain("nothing to call")
+    })
+
+    it("requires the budget rather than defaulting it", async () => {
+      const server = await setup()
+      // guardian_check defaults to 'local'; the route defaults to 'api-heavy'. A
+      // tool with a default of its own would answer a price for a third run.
+      expect(
+        server.validate("guardian_run_plan", { bookId: "book_1", chapterId: "chap_1" }).success
+      ).toBe(false)
+    })
+
+    it("refuses a layer guardian_check cannot run", async () => {
+      const server = await setup()
+      // The route accepts layer 7; nothing in this server can start a run with it,
+      // and a preview must never price a run its caller could not make.
+      expect(
+        server.validate("guardian_run_plan", {
+          bookId: "book_1",
+          chapterId: "chap_1",
+          costBudget: "api-heavy",
+          layers: [7],
+        }).success
+      ).toBe(false)
+    })
+
+    it("surfaces the route's own refusal", async () => {
+      const server = await setup()
+      fetchMock.mockHttpError(404, { error: "Book not found" })
+      const result = asToolResult(
+        await server.call("guardian_run_plan", {
+          bookId: "book_1",
+          chapterId: "chap_1",
+          costBudget: "api-heavy",
+        })
+      )
+      expect(result.isError).toBe(true)
+      expect(result.content[0].text).toContain("Book not found")
     })
   })
 

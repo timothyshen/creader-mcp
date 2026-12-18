@@ -4,28 +4,29 @@ import type {
   ArticleGuardianIssue,
   ArticleNote,
   Book,
+  BookSearchResponse,
   Chapter,
   Character,
-  BookSearchResponse,
-  GenerationPlan,
-  PlanSpineResponse,
   EntityCandidate,
   EntityFact,
-  StyleFingerprint,
-  StyleReference,
+  GenerationPlan,
+  GuardianRunResponse,
+  Location,
+  Note,
+  PersistedGuardianIssue,
+  PlanSpineResponse,
   PlanThread,
   PlotNode,
-  PersistedGuardianIssue,
-  Location,
-  TimelineEvent,
-  Note,
+  QuotaInfo,
+  RunPlanPreview,
   Scene,
   SemanticRelation,
+  StyleFingerprint,
+  StyleReference,
+  TimelineEvent,
+  VectorCheckResponse,
   Volume,
   WritingStats,
-  QuotaInfo,
-  VectorCheckResponse,
-  GuardianRunResponse,
 } from "../../src/lib/types.js"
 
 export const fxBook: Book = {
@@ -342,6 +343,16 @@ export const fxVectorCheck: VectorCheckResponse = {
   conflicts: [],
   issues: [],
   durationMs: 42,
+}
+
+/** An api-heavy plan on the hosted channel: weighted tokens, a web check, a second reader. */
+export const fxRunPlan: RunPlanPreview = {
+  costBudget: "api-heavy",
+  llmCalls: 7,
+  estimatedTokens: 48320,
+  webSearchTokens: 1200,
+  secondOpinion: true,
+  tokenUnit: "weighted",
 }
 
 export const fxGuardianRun: GuardianRunResponse = {
